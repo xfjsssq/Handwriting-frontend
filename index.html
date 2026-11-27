@@ -196,6 +196,16 @@
       .send:disabled { opacity: 0.45; cursor: default; }
       .hint { font-size: 12px; color: var(--ink-faint); text-align: center; margin: -6px 0 0; }
 
+      /* ---------- backend ---------- */
+      .url-input {
+        flex: 1; min-width: 200px; min-height: 36px;
+        border: 1px solid var(--line); border-radius: 8px;
+        background: var(--surface-2); padding: 0 10px; font-size: 13px;
+      }
+      .bstatus { font-size: 13px; color: var(--ink-soft); }
+      .bstatus.ok { color: #3d8b4f; }
+      .bstatus.err { color: var(--accent); }
+
       @media (max-width: 560px) {
         .wrap { padding: 12px 10px 28px; }
         .msg { max-width: 96%; }
@@ -217,20 +227,40 @@
           </li>
           <li>
             <span class="dot wait" aria-hidden="true"></span>
-            <span>模型微调未开始：还差你自己的 5–10 张手写照片，收到后在 Kaggle T4 上微调，再把这里的出图换成模型生成</span>
+            <span>笔迹微调未开始：还差你自己的 5–10 张手写照片，收到后在 Kaggle T4 上微调成你自己的笔迹；现在出图走的是未微调的 Qwen-Image</span>
             <span class="tag">等样本</span>
           </li>
           <li>
             <span class="dot local" aria-hidden="true"></span>
-            <span>现在对话里的出图是页面本地笔迹渲染（字体 + 纸面 + 落笔抖动），不占 GPU，写好即可下载</span>
-            <span class="tag">本地预览</span>
+            <span>点「写出来」优先走下面的 ComfyUI 后端出真图；后端连不上或出图失败时，自动退回页面本地笔迹渲染</span>
+            <span class="tag">后端优先</span>
           </li>
         </ul>
+      </section>
+
+      <section class="panel" aria-label="后端设置">
+        <div class="row">
+          <span class="lab">后端</span>
+          <input class="url-input" type="url" id="backendUrl" value="https://delivering-falls-faces-dividend.trycloudflare.com" spellcheck="false" autocomplete="off" aria-label="ComfyUI 后端地址" />
+          <button type="button" class="chip" id="testBackendBtn">连通测试</button>
+        </div>
+        <div class="row">
+          <span class="lab" aria-hidden="true"></span>
+          <span class="bstatus" id="backendStatus">未测试</span>
+        </div>
       </section>
 
       <main class="chat" id="chat" aria-live="polite"></main>
 
       <section class="panel" aria-label="出图设置">
+        <div class="row">
+          <span class="lab">风格</span>
+          <div class="chips" id="styleChips">
+            <button type="button" class="chip" data-style="brush" aria-pressed="true">毛笔字</button>
+            <button type="button" class="chip" data-style="pen" aria-pressed="false">日常钢笔字</button>
+          </div>
+          <span style="font-size:12px; color:var(--ink-faint);">模型出图时用</span>
+        </div>
         <div class="row">
           <span class="lab">字体</span>
           <div class="chips" id="fontChips">
@@ -283,7 +313,7 @@
         <textarea id="input" rows="2" maxlength="200" placeholder="输入想写成手写的字，最多 200 字…"></textarea>
         <button type="submit" class="send" id="sendBtn">写出来</button>
       </form>
-      <p class="hint">Enter 发送 · Shift+Enter 换行 · 设置对下一张图生效</p>
+      <p class="hint">Enter 发送 · Shift+Enter 换行 · 设置对下一张图生效 · 出图走后端模型，失败自动退回本地渲染</p>
     </div>
 
     <script>
@@ -305,7 +335,14 @@
           grid: { bg: "#fdfcf9", line: "#c3d2c0" }
         };
 
+        var STYLES = {
+          brush: "一手好字、毛笔字风格",
+          pen: "日常钢笔字、圆珠笔/钢笔在白纸上手写"
+        };
+        var STYLE_NAMES = { brush: "毛笔字", pen: "日常钢笔字" };
+
         var state = {
+          style: "brush",
           font: "xing",
           paper: "lined",
           ink: "#26221e",
@@ -530,26 +567,246 @@
           };
         }
 
+        /* ---------------- ComfyUI backend ---------------- */
+        var backendUrlInput = document.getElementById("backendUrl");
+        var backendStatus = document.getElementById("backendStatus");
+        var clientId = "shouxie-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+        function backendBase() {
+          return backendUrlInput.value.trim().replace(/\/+$/, "");
+        }
+
+        function fetchWithTimeout(url, options, timeoutMs) {
+          var ctrl = new AbortController();
+          var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
+          var opts = options || {};
+          opts.signal = ctrl.signal;
+          return fetch(url, opts).then(function (r) {
+            clearTimeout(timer);
+            return r;
+          }, function (e) {
+            clearTimeout(timer);
+            throw e;
+          });
+        }
+
+        function testBackend() {
+          var base = backendBase();
+          if (!base) {
+            backendStatus.textContent = "先填后端地址";
+            backendStatus.className = "bstatus err";
+            return;
+          }
+          backendStatus.textContent = "测试中…";
+          backendStatus.className = "bstatus";
+          fetchWithTimeout(base + "/system_stats", {}, 15000).then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+          }).then(function (data) {
+            var v = data && data.system && data.system.comfyui_version;
+            backendStatus.textContent = "已连通" + (v ? " · ComfyUI " + v : "") + " · " + base;
+            backendStatus.className = "bstatus ok";
+          }).catch(function (e) {
+            backendStatus.textContent = "连不上（" + (e && e.message ? e.message : e) + "），出图会退回本地渲染";
+            backendStatus.className = "bstatus err";
+          });
+        }
+        document.getElementById("testBackendBtn").addEventListener("click", testBackend);
+        backendUrlInput.addEventListener("change", function () {
+          backendStatus.textContent = "地址已改，点「连通测试」确认";
+          backendStatus.className = "bstatus";
+        });
+
+        function buildWorkflow(text, useLora) {
+          var promptText = "一张白纸上手写的中文笔记，字迹工整清晰，纸面干净，" + STYLES[state.style] + "，内容是：" + text + "。";
+          var wf = {
+            "1": { class_type: "UnetLoaderGGUF", inputs: { unet_name: "qwen-image-Q4_K_M.gguf" } },
+            "2": { class_type: "CLIPLoader", inputs: { clip_name: "qwen_2.5_vl_7b_fp8_scaled.safetensors", type: "qwen_image" } },
+            "3": { class_type: "VAELoader", inputs: { vae_name: "qwen_image_vae.safetensors" } },
+            "4": { class_type: "CLIPTextEncode", inputs: { text: promptText, clip: ["2", 0] } },
+            "5": { class_type: "CLIPTextEncode", inputs: { text: "", clip: ["2", 0] } },
+            "6": { class_type: "EmptyLatentImage", inputs: { width: 1024, height: 1024, batch_size: 1 } },
+            "7": { class_type: "KSampler", inputs: {
+              model: useLora ? ["10", 0] : ["1", 0],
+              positive: ["4", 0], negative: ["5", 0], latent: ["6", 0],
+              seed: Math.floor(Math.random() * 4294967295),
+              steps: useLora ? 8 : 50, cfg: useLora ? 1.0 : 4.0,
+              sampler_name: "euler", scheduler: "simple", denoise: 1.0 } },
+            "8": { class_type: "VAEDecode", inputs: { samples: ["7", 0], vae: ["3", 0] } },
+            "9": { class_type: "SaveImage", inputs: { images: ["8", 0], filename_prefix: "shouxie" } }
+          };
+          if (useLora) {
+            wf["10"] = { class_type: "LoraLoader", inputs: {
+              model: ["1", 0], clip: ["2", 0],
+              lora_name: "Qwen-Image-Lightning-8steps-V1.0.safetensors",
+              strength_model: 1.0, strength_clip: 1.0 } };
+          }
+          return wf;
+        }
+
+        function submitWorkflow(base, wf) {
+          return fetchWithTimeout(base + "/prompt", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt: wf, client_id: clientId })
+          }, 30000).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (data) {
+              if (!r.ok) {
+                var e1 = new Error("后端拒绝了任务（HTTP " + r.status + "）");
+                e1.loraRelated = /lora/i.test(JSON.stringify(data || {}));
+                throw e1;
+              }
+              var errs = data.node_errors || {};
+              var keys = Object.keys(errs);
+              if (keys.length) {
+                var e2 = new Error("workflow 校验没过（节点 " + keys.join("、") + "）");
+                e2.loraRelated = keys.indexOf("10") >= 0 || /lora/i.test(JSON.stringify(errs));
+                throw e2;
+              }
+              if (!data.prompt_id) throw new Error("后端没有返回 prompt_id");
+              return data.prompt_id;
+            });
+          });
+        }
+
+        function pollHistory(base, promptId, timeoutMs) {
+          var started = Date.now();
+          return new Promise(function (resolve, reject) {
+            var iv = setInterval(function () {
+              if (Date.now() - started > timeoutMs) {
+                clearInterval(iv);
+                reject(new Error("等出图超时"));
+                return;
+              }
+              fetchWithTimeout(base + "/history/" + promptId, {}, 20000).then(function (r) {
+                return r.json();
+              }).then(function (h) {
+                var entry = h && h[promptId];
+                if (!entry) return;
+                var st = entry.status || {};
+                if (st.completed || st.status_str === "success") {
+                  clearInterval(iv);
+                  resolve(entry);
+                } else if (st.status_str === "error") {
+                  clearInterval(iv);
+                  var e = new Error("后端出图报错");
+                  e.loraRelated = /lora/i.test(JSON.stringify(st.messages || []));
+                  reject(e);
+                }
+              }).catch(function () { /* 单次轮询失败不算数，继续等 */ });
+            }, 5000);
+          });
+        }
+
+        function runModel(text) {
+          var base = backendBase();
+          if (!base) return Promise.reject(new Error("后端地址是空的"));
+          function attempt(useLora) {
+            return submitWorkflow(base, buildWorkflow(text, useLora)).then(function (id) {
+              // 8 步加速在 T4 上约几分钟，给 25 分钟；50 步约 41 分钟，给 70 分钟
+              return pollHistory(base, id, useLora ? 25 * 60 * 1000 : 70 * 60 * 1000);
+            }).then(function (entry) {
+              var imgs = entry.outputs && entry.outputs["9"] && entry.outputs["9"].images;
+              if (!imgs || !imgs.length) throw new Error("后端没返回图片");
+              var im = imgs[0];
+              return {
+                url: base + "/view?filename=" + encodeURIComponent(im.filename) +
+                  "&subfolder=" + encodeURIComponent(im.subfolder || "") +
+                  "&type=" + encodeURIComponent(im.type || "output"),
+                mode: useLora ? "8 步加速（Lightning LoRA）" : "50 步（无 LoRA）"
+              };
+            }).catch(function (err) {
+              if (useLora && err && err.loraRelated) return attempt(false);
+              throw err;
+            });
+          }
+          return attempt(true);
+        }
+
+        function addModelShot(text, res) {
+          var m = el("div", "msg bot");
+          m.appendChild(el("div", "who", "手写生图 · 模型"));
+          var shot = el("div", "shot");
+          var img = document.createElement("img");
+          img.src = res.url;
+          img.alt = "模型生成的手写效果图：" + text;
+          shot.appendChild(img);
+          var bar = el("div", "bar");
+          var open = document.createElement("a");
+          open.href = res.url;
+          open.target = "_blank";
+          open.rel = "noopener";
+          open.textContent = "打开原图";
+          var again = el("button", null, "换一版");
+          again.type = "button";
+          again.addEventListener("click", function () {
+            again.disabled = true;
+            again.textContent = "出图中…";
+            runModel(text).then(function (fresh) {
+              img.src = fresh.url;
+              open.href = fresh.url;
+              again.disabled = false;
+              again.textContent = "换一版";
+            }).catch(function () {
+              again.disabled = false;
+              again.textContent = "换一版（刚才失败）";
+            });
+          });
+          bar.appendChild(open);
+          bar.appendChild(again);
+          shot.appendChild(bar);
+          shot.appendChild(el("div", "cap",
+            "Qwen-Image 模型生成 · " + STYLE_NAMES[state.style] + " · " + res.mode + " · 1024×1024"));
+          m.appendChild(shot);
+          chat.appendChild(m);
+          m.scrollIntoView({ behavior: "smooth", block: "end" });
+        }
+
+        function fmtElapsed(ms) {
+          var s = Math.floor(ms / 1000);
+          var mm = Math.floor(s / 60);
+          var ss = s % 60;
+          return mm > 0 ? mm + " 分 " + ss + " 秒" : ss + " 秒";
+        }
+
         var busy = false;
         function generate(text) {
           if (busy) return;
           busy = true;
           sendBtn.disabled = true;
           addUserMsg(text);
-          var pending = addBotText("正在落笔…");
-          pending.querySelector(".bubble").classList.add("pending");
+          var pending = addBotText("");
+          var bubble = pending.querySelector(".bubble");
+          bubble.classList.add("pending");
+          var txt = document.createElement("span");
+          bubble.appendChild(txt);
           var pen = document.createElement("span");
           pen.className = "pen";
           pen.textContent = " ✎";
-          pending.querySelector(".bubble").appendChild(pen);
-          var opts = snapshotOpts();
-          setTimeout(function () {
+          bubble.appendChild(pen);
+          var t0 = Date.now();
+          function paint() {
+            txt.textContent = "已提交到后端，模型出图中…已等 " + fmtElapsed(Date.now() - t0) +
+              "（8 步加速通常几分钟；若退回 50 步约 41 分钟，别关页面）";
+          }
+          paint();
+          var tick = setInterval(paint, 1000);
+          function done() {
+            clearInterval(tick);
             pending.remove();
-            addShot(text, opts, (Math.random() * 1e9) | 0);
             busy = false;
             sendBtn.disabled = false;
             input.focus();
-          }, 650);
+          }
+          runModel(text).then(function (res) {
+            done();
+            addModelShot(text, res);
+          }).catch(function (err) {
+            done();
+            addBotText("后端这次没出成图（" + (err && err.message ? err.message : "连不上") +
+              "），先用本地笔迹渲染顶上——下面这张是本地预览，不是模型图。");
+            addShot(text, snapshotOpts(), (Math.random() * 1e9) | 0);
+          });
         }
 
         document.getElementById("composer").addEventListener("submit", function (e) {
@@ -574,10 +831,11 @@
             if (!btn) return;
             box.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
             btn.setAttribute("aria-pressed", "true");
-            state[key] = btn.dataset.font || btn.dataset.paper || btn.dataset.ink;
+            state[key] = btn.dataset.font || btn.dataset.paper || btn.dataset.ink || btn.dataset.style;
             if (after) after();
           });
         }
+        wireChips("styleChips", "style");
         wireChips("fontChips", "font");
         wireChips("paperChips", "paper");
         wireChips("inkChips", "ink");
@@ -602,8 +860,9 @@
 
         /* ---------------- first test image ---------------- */
         function ready() {
-          addBotText("先出一张测试图看看效果——这张用的是行书 + 横线纸。下面输入你想写的字，调好字体、纸面和墨色，点「写出来」就继续出图。");
+          addBotText("先出一张本地测试图看看效果——这张用的是行书 + 横线纸。下面输入你想写的字，点「写出来」会先走后端模型出真图（可选毛笔字 / 日常钢笔字风格）；后端连不上时才退回本地渲染。字体、纸面、墨色这些设置是给本地渲染用的。");
           addShot("把想说的话，写成手写的样子。", snapshotOpts(), 20261127);
+          testBackend();
         }
         var fontReady = Promise.race([
           Promise.all([
