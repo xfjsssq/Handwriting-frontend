@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>手写生图对话框</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Zhi+Mang+Xing&family=Liu+Jian+Mao+Cao&family=Long+Cang&family=Noto+Serif+SC:wght@600;900&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #f4f4f1;
+        --surface: #ffffff;
+        --surface-2: #ececea;
+        --ink: #1d1f24;
+        --ink-soft: #4c5058;
+        --ink-faint: #83878f;
+        --line: #d9d9d2;
+        --accent: #b3352c;
+        --accent-ink: #ffffff;
+        --user-bubble: #1d1f24;
+        --user-bubble-ink: #f5f3ec;
+        --chip-on: #1d1f24;
+        --chip-on-ink: #ffffff;
+        --shadow: 0 1px 2px rgba(20, 20, 20, 0.06), 0 8px 24px rgba(20, 20, 20, 0.06);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #131417;
+          --surface: #1d1f24;
+          --surface-2: #26282e;
+          --ink: #eceade;
+          --ink-soft: #b9bcc2;
+          --ink-faint: #83878f;
+          --line: #33363d;
+          --accent: #d0564a;
+          --user-bubble: #eceade;
+          --user-bubble-ink: #1d1f24;
+          --chip-on: #eceade;
+          --chip-on-ink: #1d1f24;
+          --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+          "Microsoft YaHei", "Noto Sans SC", sans-serif;
+        font-size: 16px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      button, select, input, textarea { font: inherit; color: inherit; }
+      button { cursor: pointer; }
+
+      .wrap {
+        max-width: 880px;
+        margin: 0 auto;
+        padding: 16px 16px 40px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        min-height: 100dvh;
+      }
+
+      /* ---------- status strip ---------- */
+      .status {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px 16px;
+        box-shadow: var(--shadow);
+      }
+      .status h2 {
+        font-family: "Noto Serif SC", serif;
+        font-weight: 900;
+        font-size: 17px;
+        margin: 0 0 8px;
+        letter-spacing: 0.02em;
+      }
+      .status ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+      .status li { font-size: 14px; color: var(--ink-soft); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; position: relative; top: -1px; }
+      .dot.ok { background: #3d8b4f; }
+      .dot.wait { background: #c98a1b; }
+      .dot.local { background: var(--accent); }
+      .status a { color: var(--accent); text-decoration: none; padding: 2px 0; }
+      .status a:hover { text-decoration: underline; }
+      .status .tag {
+        font-size: 12px; border: 1px solid var(--line); border-radius: 999px;
+        padding: 0 8px; color: var(--ink-faint); line-height: 20px;
+      }
+
+      /* ---------- chat ---------- */
+      .chat { display: flex; flex-direction: column; gap: 18px; flex: 1; }
+      .msg { display: flex; flex-direction: column; max-width: 92%; }
+      .msg.user { align-self: flex-end; align-items: flex-end; }
+      .msg.bot { align-self: flex-start; align-items: flex-start; }
+      .who { font-size: 12px; color: var(--ink-faint); margin: 0 4px 4px; }
+      .bubble {
+        border-radius: 12px;
+        padding: 10px 14px;
+        font-size: 15px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .msg.user .bubble { background: var(--user-bubble); color: var(--user-bubble-ink); border-bottom-right-radius: 4px; }
+      .msg.bot .bubble { background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 4px; box-shadow: var(--shadow); }
+      .bubble.pending { color: var(--ink-faint); }
+      .bubble.pending .pen { display: inline-block; animation: sway 0.9s ease-in-out infinite alternate; }
+      @keyframes sway { from { transform: rotate(-6deg); } to { transform: rotate(8deg); } }
+      @media (prefers-reduced-motion: reduce) { .bubble.pending .pen { animation: none; } }
+
+      .shot {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        border-bottom-left-radius: 4px;
+        padding: 10px;
+        box-shadow: var(--shadow);
+        max-width: 100%;
+      }
+      .shot img { display: block; width: 100%; height: auto; border-radius: 6px; }
+      .shot .bar { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+      .shot .bar a, .shot .bar button {
+        min-height: 36px; display: inline-flex; align-items: center; gap: 6px;
+        border: 1px solid var(--line); background: var(--surface-2);
+        border-radius: 8px; padding: 0 14px; font-size: 14px;
+        color: var(--ink); text-decoration: none;
+      }
+      .shot .bar a:active, .shot .bar button:active { transform: translateY(1px); }
+      .shot .cap { font-size: 12px; color: var(--ink-faint); margin-top: 8px; }
+
+      /* ---------- settings ---------- */
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        box-shadow: var(--shadow);
+        padding: 12px 14px;
+        display: grid;
+        gap: 10px;
+      }
+      .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .row .lab { font-size: 13px; color: var(--ink-faint); width: 44px; flex: none; }
+      .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+      .chip {
+        min-height: 36px; padding: 0 14px; border-radius: 999px;
+        border: 1px solid var(--line); background: transparent; font-size: 14px;
+      }
+      .chip[aria-pressed="true"] { background: var(--chip-on); color: var(--chip-on-ink); border-color: var(--chip-on); }
+      .chip.f-xing { font-family: "Zhi Mang Xing", "KaiTi", cursive; font-size: 16px; }
+      .chip.f-kai { font-family: "Ma Shan Zheng", "KaiTi", serif; font-size: 16px; }
+      .chip.f-cao { font-family: "Liu Jian Mao Cao", "KaiTi", cursive; font-size: 16px; }
+      .chip.f-cang { font-family: "Long Cang", "KaiTi", cursive; font-size: 16px; }
+      .inkdot {
+        width: 36px; height: 36px; border-radius: 50%; border: 2px solid transparent;
+        padding: 0; position: relative; flex: none;
+      }
+      .inkdot::after {
+        content: ""; position: absolute; inset: 4px; border-radius: 50%;
+        background: var(--c); border: 1px solid rgba(0,0,0,0.15);
+      }
+      .inkdot[aria-pressed="true"] { border-color: var(--accent); }
+      .slider { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-soft); }
+      .slider input[type="range"] { width: 110px; min-height: 36px; accent-color: var(--accent); }
+      .slider output { min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+
+      /* ---------- composer ---------- */
+      .composer {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: var(--shadow);
+        padding: 10px;
+        display: flex; gap: 10px; align-items: flex-end;
+      }
+      .composer textarea {
+        flex: 1; border: none; resize: none; background: transparent;
+        min-height: 44px; max-height: 120px; padding: 10px 6px; outline: none;
+        font-size: 16px; line-height: 1.5;
+      }
+      .composer textarea::placeholder { color: var(--ink-faint); }
+      .send {
+        min-height: 44px; min-width: 76px; border: none; border-radius: 9px;
+        background: var(--accent); color: var(--accent-ink);
+        font-size: 15px; font-weight: 600; padding: 0 18px; flex: none;
+      }
+      .send:disabled { opacity: 0.45; cursor: default; }
+      .hint { font-size: 12px; color: var(--ink-faint); text-align: center; margin: -6px 0 0; }
+
+      @media (max-width: 560px) {
+        .wrap { padding: 12px 10px 28px; }
+        .msg { max-width: 96%; }
+        .slider input[type="range"] { width: 84px; }
+        .send { min-width: 64px; padding: 0 12px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <section class="status" aria-label="模型状态">
+        <h2>GlyphWeave 手写模型 · 状态</h2>
+        <ul>
+          <li>
+            <span class="dot ok" aria-hidden="true"></span>
+            <span>训练数据已就绪：GlyphWeave 全量已拆分存入 Kaggle（私有）</span>
+            <a href="https://www.kaggle.com/datasets/xfjsssq/glyphweave-prepared-v1-part-a" target="_blank" rel="noopener">part-a</a>
+            <a href="https://www.kaggle.com/datasets/xfjsssq/glyphweave-prepared-v1-part-b" target="_blank" rel="noopener">part-b</a>
+          </li>
+          <li>
+            <span class="dot wait" aria-hidden="true"></span>
+            <span>模型微调未开始：还差你自己的 5–10 张手写照片，收到后在 Kaggle T4 上微调，再把这里的出图换成模型生成</span>
+            <span class="tag">等样本</span>
+          </li>
+          <li>
+            <span class="dot local" aria-hidden="true"></span>
+            <span>现在对话里的出图是页面本地笔迹渲染（字体 + 纸面 + 落笔抖动），不占 GPU，写好即可下载</span>
+            <span class="tag">本地预览</span>
+          </li>
+        </ul>
+      </section>
+
+      <main class="chat" id="chat" aria-live="polite"></main>
+
+      <section class="panel" aria-label="出图设置">
+        <div class="row">
+          <span class="lab">字体</span>
+          <div class="chips" id="fontChips">
+            <button type="button" class="chip f-xing" data-font="xing" aria-pressed="true">行书</button>
+            <button type="button" class="chip f-kai" data-font="kai" aria-pressed="false">楷书风</button>
+            <button type="button" class="chip f-cao" data-font="cao" aria-pressed="false">草书</button>
+            <button type="button" class="chip f-cang" data-font="cang" aria-pressed="false">藏锋</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="lab">纸面</span>
+          <div class="chips" id="paperChips">
+            <button type="button" class="chip" data-paper="lined" aria-pressed="true">横线纸</button>
+            <button type="button" class="chip" data-paper="plain" aria-pressed="false">素纸</button>
+            <button type="button" class="chip" data-paper="grid" aria-pressed="false">方格纸</button>
+            <button type="button" class="chip" data-paper="rice" aria-pressed="false">宣纸</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="lab">墨色</span>
+          <div class="chips" id="inkChips">
+            <button type="button" class="inkdot" data-ink="#26221e" style="--c:#26221e" aria-pressed="true" aria-label="墨黑"></button>
+            <button type="button" class="inkdot" data-ink="#27407c" style="--c:#27407c" aria-pressed="false" aria-label="钢笔蓝"></button>
+            <button type="button" class="inkdot" data-ink="#7a1f1a" style="--c:#7a1f1a" aria-pressed="false" aria-label="朱砂"></button>
+            <button type="button" class="inkdot" data-ink="#5b4326" style="--c:#5b4326" aria-pressed="false" aria-label="赭石"></button>
+          </div>
+          <span class="lab" style="width:auto; margin-left:10px;">印章</span>
+          <div class="chips">
+            <button type="button" class="chip" id="sealChip" aria-pressed="true">落印</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="lab">落笔</span>
+          <label class="slider">字号
+            <input type="range" id="sizeRange" min="34" max="64" step="2" value="46" />
+            <output id="sizeOut">46</output>
+          </label>
+          <label class="slider">抖动
+            <input type="range" id="jitRange" min="0" max="100" step="5" value="55" />
+            <output id="jitOut">55</output>
+          </label>
+          <label class="slider">每行
+            <input type="range" id="lineRange" min="6" max="18" step="1" value="12" />
+            <output id="lineOut">12 字</output>
+          </label>
+        </div>
+      </section>
+
+      <form class="composer" id="composer">
+        <textarea id="input" rows="2" maxlength="200" placeholder="输入想写成手写的字，最多 200 字…"></textarea>
+        <button type="submit" class="send" id="sendBtn">写出来</button>
+      </form>
+      <p class="hint">Enter 发送 · Shift+Enter 换行 · 设置对下一张图生效</p>
+    </div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var FONT_STACKS = {
+          xing: '"Zhi Mang Xing","KaiTi","STKaiti",cursive',
+          kai: '"Ma Shan Zheng","KaiTi","STKaiti",serif',
+          cao: '"Liu Jian Mao Cao","KaiTi","STKaiti",cursive',
+          cang: '"Long Cang","KaiTi","STKaiti",cursive'
+        };
+        var FONT_NAMES = { xing: "行书", kai: "楷书风", cao: "草书", cang: "藏锋" };
+        var PAPER_NAMES = { lined: "横线纸", plain: "素纸", grid: "方格纸", rice: "宣纸" };
+        var PAPERS = {
+          plain: { bg: "#fdfcf9", line: null },
+          rice: { bg: "#f6efdd", line: null },
+          lined: { bg: "#fdfcf9", line: "#b9c6d8" },
+          grid: { bg: "#fdfcf9", line: "#c3d2c0" }
+        };
+
+        var state = {
+          font: "xing",
+          paper: "lined",
+          ink: "#26221e",
+          seal: true,
+          size: 46,
+          jitter: 0.55,
+          perLine: 12
+        };
+
+        function mulberry32(seed) {
+          var a = seed >>> 0;
+          return function () {
+            a |= 0; a = (a + 0x6d2b79f5) | 0;
+            var t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+        }
+
+        function wrapLines(text, perLine) {
+          var out = [];
+          text.split("\n").forEach(function (raw) {
+            var chars = Array.from(raw);
+            if (chars.length === 0) { out.push(""); return; }
+            for (var i = 0; i < chars.length; i += perLine) {
+              out.push(chars.slice(i, i + perLine).join(""));
+            }
+          });
+          return out;
+        }
+
+        function renderHandwriting(text, opts, seed) {
+          var scale = 2;
+          var size = opts.size;
+          var lineHeight = Math.round(size * 1.52);
+          var padX = Math.round(size * 1.05);
+          var padTop = Math.round(size * 0.95);
+          var padBottom = Math.round(size * (opts.seal ? 1.5 : 0.95));
+          var lines = wrapLines(text, opts.perLine);
+
+          // measure pass on a scratch canvas
+          var scratch = document.createElement("canvas").getContext("2d");
+          scratch.font = size + "px " + FONT_STACKS[opts.font];
+          var maxW = 0;
+          var lineWidths = lines.map(function (line) {
+            var w = 0;
+            Array.from(line).forEach(function (ch) {
+              w += ch === " " ? size * 0.5 : scratch.measureText(ch).width + size * 0.05;
+            });
+            if (w > maxW) maxW = w;
+            return w;
+          });
+
+          var W = Math.ceil(padX * 2 + Math.max(maxW, size * 2));
+          var H = Math.ceil(padTop + padBottom + lines.length * lineHeight);
+
+          var canvas = document.createElement("canvas");
+          canvas.width = W * scale;
+          canvas.height = H * scale;
+          var ctx = canvas.getContext("2d");
+          ctx.scale(scale, scale);
+
+          var paper = PAPERS[opts.paper];
+          ctx.fillStyle = paper.bg;
+          ctx.fillRect(0, 0, W, H);
+
+          var rnd = mulberry32(seed);
+          var j = opts.jitter;
+
+          // paper guides
+          if (opts.paper === "lined" && paper.line) {
+            ctx.strokeStyle = paper.line;
+            ctx.lineWidth = 1;
+            lines.forEach(function (_, i) {
+              var y = padTop + i * lineHeight + size * 1.08;
+              ctx.beginPath(); ctx.moveTo(padX * 0.55, y); ctx.lineTo(W - padX * 0.55, y); ctx.stroke();
+            });
+          }
+          if (opts.paper === "grid" && paper.line) {
+            ctx.strokeStyle = paper.line;
+            ctx.lineWidth = 1;
+            var cell = size * 1.24;
+            ctx.beginPath();
+            for (var gx = padX - size * 0.12; gx < W - padX * 0.4; gx += cell) { ctx.moveTo(gx, padTop - size * 0.3); ctx.lineTo(gx, H - padBottom + size * 0.5); }
+            for (var gy = padTop - size * 0.3; gy < H - padBottom + size * 0.6; gy += cell) { ctx.moveTo(padX - size * 0.12, gy); ctx.lineTo(W - padX * 0.4, gy); }
+            ctx.stroke();
+          }
+          if (opts.paper === "rice") {
+            ctx.fillStyle = "rgba(160,130,80,0.05)";
+            for (var s = 0; s < 260; s++) {
+              ctx.fillRect(rnd() * W, rnd() * H, 1.6, 1.6);
+            }
+          }
+
+          // ink
+          ctx.fillStyle = opts.ink;
+          ctx.textBaseline = "alphabetic";
+          lines.forEach(function (line, li) {
+            var x = padX;
+            var baseY = padTop + li * lineHeight + size;
+            Array.from(line).forEach(function (ch) {
+              if (ch === " ") { x += size * 0.5; return; }
+              var adv = scratch.measureText(ch).width;
+              ctx.save();
+              var dx = (rnd() - 0.5) * j * size * 0.07;
+              var dy = (rnd() - 0.5) * j * size * 0.11;
+              var rot = (rnd() - 0.5) * j * 0.075;
+              var fs = size * (0.95 + rnd() * 0.1);
+              ctx.translate(x + adv / 2 + dx, baseY + dy);
+              ctx.rotate(rot);
+              ctx.font = fs + "px " + FONT_STACKS[opts.font];
+              ctx.globalAlpha = 0.87 + rnd() * 0.13;
+              ctx.fillText(ch, -adv / 2, 0);
+              if (j > 0.05 && rnd() > 0.72) { // faint double-strike, like a real pen re-touch
+                ctx.globalAlpha = 0.16;
+                ctx.fillText(ch, -adv / 2 + 0.7, 0.5);
+              }
+              ctx.restore();
+              x += adv + size * 0.05;
+            });
+          });
+          ctx.globalAlpha = 1;
+
+          // seal stamp
+          if (opts.seal) {
+            var ss = Math.round(size * 1.04);
+            var sx = W - padX - ss + size * 0.3;
+            var sy = H - padBottom - ss + size * 0.42;
+            ctx.save();
+            ctx.translate(sx + ss / 2, sy + ss / 2);
+            ctx.rotate(-0.03);
+            ctx.fillStyle = "rgba(179,53,44,0.92)";
+            var r = ss * 0.14;
+            ctx.beginPath();
+            ctx.moveTo(-ss / 2 + r, -ss / 2);
+            ctx.arcTo(ss / 2, -ss / 2, ss / 2, ss / 2, r);
+            ctx.arcTo(ss / 2, ss / 2, -ss / 2, ss / 2, r);
+            ctx.arcTo(-ss / 2, ss / 2, -ss / 2, -ss / 2, r);
+            ctx.arcTo(-ss / 2, -ss / 2, ss / 2, -ss / 2, r);
+            ctx.fill();
+            ctx.fillStyle = "#fdf6ec";
+            ctx.font = "700 " + Math.round(ss * 0.4) + 'px "Noto Serif SC","Songti SC",serif';
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("手", 0, -ss * 0.21);
+            ctx.fillText("书", 0, ss * 0.21);
+            ctx.restore();
+          }
+
+          return canvas;
+        }
+
+        /* ---------------- chat plumbing ---------------- */
+        var chat = document.getElementById("chat");
+        var input = document.getElementById("input");
+        var sendBtn = document.getElementById("sendBtn");
+
+        function el(tag, cls, text) {
+          var n = document.createElement(tag);
+          if (cls) n.className = cls;
+          if (text != null) n.textContent = text;
+          return n;
+        }
+
+        function addUserMsg(text) {
+          var m = el("div", "msg user");
+          m.appendChild(el("div", "who", "你想写的字"));
+          var b = el("div", "bubble", text);
+          m.appendChild(b);
+          chat.appendChild(m);
+          m.scrollIntoView({ behavior: "smooth", block: "end" });
+        }
+
+        function addBotText(text) {
+          var m = el("div", "msg bot");
+          m.appendChild(el("div", "who", "手写生图"));
+          m.appendChild(el("div", "bubble", text));
+          chat.appendChild(m);
+          m.scrollIntoView({ behavior: "smooth", block: "end" });
+          return m;
+        }
+
+        function addShot(text, opts, seed) {
+          var canvas = renderHandwriting(text, opts, seed);
+          var dataUrl = canvas.toDataURL("image/png");
+
+          var m = el("div", "msg bot");
+          m.appendChild(el("div", "who", "手写生图"));
+          var shot = el("div", "shot");
+          var img = document.createElement("img");
+          img.src = dataUrl;
+          img.alt = "手写效果图：" + text;
+          shot.appendChild(img);
+
+          var bar = el("div", "bar");
+          var dl = document.createElement("a");
+          dl.href = dataUrl;
+          dl.download = "handwriting.png";
+          dl.textContent = "下载 PNG";
+          var again = el("button", null, "换一版");
+          again.type = "button";
+          again.addEventListener("click", function () {
+            var freshSeed = (Math.random() * 1e9) | 0;
+            var fresh = renderHandwriting(text, opts, freshSeed);
+            img.src = fresh.toDataURL("image/png");
+            dl.href = img.src;
+          });
+          bar.appendChild(dl);
+          bar.appendChild(again);
+          shot.appendChild(bar);
+          shot.appendChild(el("div", "cap",
+            FONT_NAMES[opts.font] + " · " + PAPER_NAMES[opts.paper] + " · 字号 " + opts.size + " · 每行 " + opts.perLine + " 字"));
+          m.appendChild(shot);
+          chat.appendChild(m);
+          m.scrollIntoView({ behavior: "smooth", block: "end" });
+        }
+
+        function snapshotOpts() {
+          return {
+            font: state.font, paper: state.paper, ink: state.ink,
+            seal: state.seal, size: state.size, jitter: state.jitter, perLine: state.perLine
+          };
+        }
+
+        var busy = false;
+        function generate(text) {
+          if (busy) return;
+          busy = true;
+          sendBtn.disabled = true;
+          addUserMsg(text);
+          var pending = addBotText("正在落笔…");
+          pending.querySelector(".bubble").classList.add("pending");
+          var pen = document.createElement("span");
+          pen.className = "pen";
+          pen.textContent = " ✎";
+          pending.querySelector(".bubble").appendChild(pen);
+          var opts = snapshotOpts();
+          setTimeout(function () {
+            pending.remove();
+            addShot(text, opts, (Math.random() * 1e9) | 0);
+            busy = false;
+            sendBtn.disabled = false;
+            input.focus();
+          }, 650);
+        }
+
+        document.getElementById("composer").addEventListener("submit", function (e) {
+          e.preventDefault();
+          var text = input.value.trim();
+          if (!text) return;
+          input.value = "";
+          generate(text);
+        });
+        input.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            document.getElementById("composer").requestSubmit();
+          }
+        });
+
+        /* ---------------- settings wiring ---------------- */
+        function wireChips(id, key, after) {
+          var box = document.getElementById(id);
+          box.addEventListener("click", function (e) {
+            var btn = e.target.closest("button");
+            if (!btn) return;
+            box.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
+            btn.setAttribute("aria-pressed", "true");
+            state[key] = btn.dataset.font || btn.dataset.paper || btn.dataset.ink;
+            if (after) after();
+          });
+        }
+        wireChips("fontChips", "font");
+        wireChips("paperChips", "paper");
+        wireChips("inkChips", "ink");
+
+        var sealChip = document.getElementById("sealChip");
+        sealChip.addEventListener("click", function () {
+          state.seal = !state.seal;
+          sealChip.setAttribute("aria-pressed", state.seal ? "true" : "false");
+        });
+
+        function wireRange(id, outId, fmt, apply) {
+          var r = document.getElementById(id);
+          var o = document.getElementById(outId);
+          r.addEventListener("input", function () {
+            o.textContent = fmt(r.value);
+            apply(Number(r.value));
+          });
+        }
+        wireRange("sizeRange", "sizeOut", function (v) { return v; }, function (v) { state.size = v; });
+        wireRange("jitRange", "jitOut", function (v) { return v; }, function (v) { state.jitter = v / 100; });
+        wireRange("lineRange", "lineOut", function (v) { return v + " 字"; }, function (v) { state.perLine = v; });
+
+        /* ---------------- first test image ---------------- */
+        function ready() {
+          addBotText("先出一张测试图看看效果——这张用的是行书 + 横线纸。下面输入你想写的字，调好字体、纸面和墨色，点「写出来」就继续出图。");
+          addShot("把想说的话，写成手写的样子。", snapshotOpts(), 20261127);
+        }
+        var fontReady = Promise.race([
+          Promise.all([
+            document.fonts.load('46px "Zhi Mang Xing"'),
+            document.fonts.load('46px "Ma Shan Zheng"'),
+            document.fonts.load('46px "Liu Jian Mao Cao"'),
+            document.fonts.load('46px "Long Cang"')
+          ]),
+          new Promise(function (res) { setTimeout(res, 1500); })
+        ]);
+        fontReady.then(ready).catch(ready);
+      })();
+    </script>
+  </body>
+</html>
